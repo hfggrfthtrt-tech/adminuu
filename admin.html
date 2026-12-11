@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard الإدارة للزعيم</title>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #0b0f19; display: flex; justify-content: center; align-items: flex-start; min-height: 100vh; color: #ffffff; padding: 20px; }
+        .admin-container { width: 100%; max-width: 450px; display: flex; flex-direction: column; gap: 20px; }
+        .admin-header { text-align: center; font-size: 22px; font-weight: bold; color: #38bdf8; margin-bottom: 10px; display: flex; justify-content: center; align-items: center; gap: 10px; }
+        .section-title { font-size: 18px; color: #fde047; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 5px; margin-top: 10px; }
+        .order-card { background-color: #161b22; border: 1.5px solid rgba(168, 85, 247, 0.4); border-radius: 20px; padding: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); display: flex; flex-direction: column; gap: 12px; }
+        .order-top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.08); padding-bottom: 10px; }
+        .order-id-tag { font-size: 16px; font-weight: bold; color: #ffffff; }
+        .method-badge { background: #0284c7; color: white; padding: 6px 14px; border-radius: 12px; font-size: 13px; font-weight: bold; }
+        .order-row { font-size: 15px; color: #cbd5e1; display: flex; justify-content: space-between; }
+        .order-row span.val { color: #fde047; font-weight: bold; }
+        .order-row span.amount-val { color: #4ade80; font-weight: bold; }
+        .actions-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 5px; }
+        .btn-action { border: none; padding: 12px; border-radius: 14px; font-size: 14px; font-weight: bold; color: white; cursor: pointer; display: flex; justify-content: center; align-items: center; gap: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+        .btn-reject { background: linear-gradient(135deg, #ef4444 0%, #b91c1c 100%); }
+        .btn-approve { background: linear-gradient(135deg, #22c55e 0%, #15803d 100%); }
+        .no-orders { text-align: center; color: #64748b; font-size: 15px; padding: 15px; }
+    </style>
+</head>
+<body>
+
+    <div class="admin-container">
+        <div class="admin-header">🛠️ Dashboard الإدارة للزعيم</div>
+
+        <div class="section-title">📥 طلبات الإيداع المعلقة</div>
+        <div id="deposits-list"><div class="no-orders">جاري التحميل...</div></div>
+
+        <div class="section-title">📤 طلبات السحب المعلقة</div>
+        <div id="withdraws-list"><div class="no-orders">جاري التحميل...</div></div>
+    </div>
+
+    <script>
+        const firebaseConfig = { apiKey: "AIzaSyBv5Tl96ZNAbtGhLHwhjFYsjlvx3J9pN2g", databaseURL: "https://project-4572c85f-9506-47dd-b9c-default-rtdb.firebaseio.com/" };
+        firebase.initializeApp(firebaseConfig);
+        const database = firebase.database();
+
+        const depositsListEl = document.getElementById('deposits-list');
+        const withdrawsListEl = document.getElementById('withdraws-list');
+
+        // 1. مراقبة طلبات الإيداع
+        database.ref('Deposits').on('value', (snapshot) => {
+            depositsListEl.innerHTML = "";
+            if (!snapshot.exists()) { depositsListEl.innerHTML = `<div class="no-orders">لا توجد طلبات إيداع معلقة ✅</div>`; return; }
+            let hasPending = false;
+            snapshot.forEach((child) => {
+                const key = child.key;
+                const order = child.val();
+                if (order.status === "Pending") {
+                    hasPending = true;
+                    const card = document.createElement('div');
+                    card.className = 'order-card';
+                    card.innerHTML = `
+                        <div class="order-top"><span class="order-id-tag">طلب إيداع #${order.orderId}</span><span class="method-badge">${order.method}</span></div>
+                        <div class="order-row"><span>ID الحساب:</span><span class="val">${order.userId}</span></div>
+                        <div class="order-row"><span>المبلغ:</span><span class="amount-val">${order.amount} جنيه</span></div>
+                        <div class="order-row"><span>رقم المرسل:</span><span class="val" dir="ltr">${order.senderPhone}</span></div>
+                        <div class="actions-row">
+                            <button class="btn-action btn-reject" onclick="updateDepositStatus('${key}', 'Rejected')">👎 رفض</button>
+                            <button class="btn-action btn-approve" onclick="updateDepositStatus('${key}', 'Approved', '${order.userId}', ${order.amount})">👍 موافقة وشحن</button>
+                        </div>
+                    `;
+                    depositsListEl.appendChild(card);
+                }
+            });
+            if (!hasPending) depositsListEl.innerHTML = `<div class="no-orders">لا توجد طلبات إيداع معلقة ✅</div>`;
+        });
+
+        // 2. مراقبة طلبات السحب
+        database.ref('Withdraws').on('value', (snapshot) => {
+            withdrawsListEl.innerHTML = "";
+            if (!snapshot.exists()) { withdrawsListEl.innerHTML = `<div class="no-orders">لا توجد طلبات سحب معلقة ✅</div>`; return; }
+            let hasPending = false;
+            snapshot.forEach((child) => {
+                const key = child.key;
+                const order = child.val();
+                if (order.status === "Pending") {
+                    hasPending = true;
+                    const card = document.createElement('div');
+                    card.className = 'order-card';
+                    card.innerHTML = `
+                        <div class="order-top"><span class="order-id-tag">طلب سحب #${order.orderId}</span><span class="method-badge" style="background:#a855f7;">${order.method}</span></div>
+                        <div class="order-row"><span>ID الحساب:</span><span class="val">${order.userId}</span></div>
+                        <div class="order-row"><span>المبلغ المطلوب:</span><span class="amount-val" style="color:#ef4444;">${order.amount} جنيه</span></div>
+                        <div class="order-row"><span>رقم الاستقبال:</span><span class="val" dir="ltr">${order.targetPhone}</span></div>
+                        <div class="actions-row">
+                            <button class="btn-action btn-reject" onclick="rejectWithdraw('${key}', '${order.userId}', ${order.amount})">👎 رفض وإرجاع المبلغ</button>
+                            <button class="btn-action btn-approve" onclick="approveWithdraw('${key}')">👍 موافقة وإرسال</button>
+                        </div>
+                    `;
+                    withdrawsListEl.appendChild(card);
+                }
+            });
+            if (!hasPending) withdrawsListEl.innerHTML = `<div class="no-orders">لا توجد طلبات سحب معلقة ✅</div>`;
+        });
+
+        function updateDepositStatus(key, status, userId, amount) {
+            if(status === 'Approved') {
+                const userRef = database.ref('User/' + userId + '/balance');
+                userRef.once('value').then((snap) => {
+                    let currentBal = snap.exists() ? parseFloat(snap.val()) : 0;
+                    userRef.set(currentBal + amount).then(() => {
+                        database.ref('Deposits/' + key).update({ status: 'Approved' });
+                        alert("تمت الموافقة وشحن الرصيد بنجاح ✅");
+                    });
+                });
+            } else {
+                database.ref('Deposits/' + key).update({ status: 'Rejected' });
+                alert("تم رفض الطلب ❌");
+            }
+        }
+
+        // موافقة على السحب (تحديث الحالة لمقبول فقط لأن المبلغ اتخصم وقت الطلب)
+        function approveWithdraw(key) {
+            database.ref('Withdraws/' + key).update({ status: 'Approved' });
+            alert("تمت الموافقة على طلب السحب بنجاح ✅");
+        }
+
+        // رفض السحب (إرجاع المبلغ لحساب المستخدم)
+        function rejectWithdraw(key, userId, amount) {
+            if(!confirm("هل أنت متأكد من رفض طلب السحب وإرجاع المبلغ لحساب العميل؟")) return;
+            const userRef = database.ref('User/' + userId + '/balance');
+            userRef.once('value').then((snap) => {
+                let currentBal = snap.exists() ? parseFloat(snap.val()) : 0;
+                userRef.set(currentBal + amount).then(() => {
+                    database.ref('Withdraws/' + key).update({ status: 'Rejected' });
+                    alert("تم رفض الطلب وإرجاع المبلغ للعميل ❌");
+                });
+            });
+        }
+    </script>
+</body>
+</html>
